@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}单条检测 - 短信智检{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>短信 / 邮件内容检测</h2>
+    <p>输入一条短信或邮件，系统实时判断是否为垃圾信息</p>
+    <div class="divider"></div>
+</div>
+
+<div class="two-col-wide">
+    <!-- 输入区 -->
+    <div class="card-minimal">
+        <h3>内容输入</h3>
+        <p class="subtitle">支持中英双语检测 · 最多 500 字符</p>
+        <form method="POST" action="/classify" id="classify-form">
+            <textarea class="form-control" id="text-input" name="text" rows="5"
+                      placeholder="请输入短信或邮件内容，例如：恭喜您中奖了请点击链接领取..."
+                      maxlength="500">{{ text or '' }}</textarea>
+            <div class="char-counter"><span id="char-count">0</span> / 500</div>
+
+            <div style="margin-top: 14px;">
+                <div class="option-row">
+                    <label>选择模型</label>
+                    <div class="radio-group">
+                        <label class="radio-item">
+                            <input type="radio" name="model_choice" value="svc" id="svc"
+                                   {{ 'checked' if not compare and model_choice != 'nb' else '' }}> LinearSVC
+                        </label>
+                        <label class="radio-item">
+                            <input type="radio" name="model_choice" value="nb" id="nb"
+                                   {{ 'checked' if not compare and model_choice == 'nb' else '' }}> MultinomialNB
+                        </label>
+                    </div>
+                </div>
+                <div class="option-row">
+                    <label class="radio-item">
+                        <input type="checkbox" name="compare" value="1" id="compare-mode"
+                               {{ 'checked' if compare else '' }}> <i class="bi bi-layout-split"></i> 双模型对比
+                    </label>
+                </div>
+            </div>
+            <div style="margin-top: 16px; display: flex; gap: 10px;">
+                <button type="submit" class="btn-primary" id="submit-btn">
+                    <i class="bi bi-shield-check"></i> 开始检测
+                </button>
+                <a href="/" class="btn-outline"><i class="bi bi-arrow-repeat"></i> 清空</a>
+            </div>
+        </form>
+    </div>
+
+    <!-- 结果区 -->
+    <div class="card-minimal">
+        <h3>检测结果</h3>
+        <p class="subtitle">{% if result %}TF-IDF · {{ model_label.get(model_choice, model_choice) }}{% else %}待输入内容{% endif %}</p>
+
+        {% if result %}
+        {% if result.error %}
+        <div class="alert-clean warning"><i class="bi bi-info-circle"></i> {{ result.error }}</div>
+        {% else %}
+        <div style="text-align: center; margin: 8px 0;">
+            {% if result.prediction == 'spam' %}
+            <span class="result-tag spam">垃圾信息</span>
+            {% elif result.prediction == 'ham' %}
+            <span class="result-tag ham">正常信息</span>
+            {% else %}
+            <span style="color:var(--text-secondary);">{{ result.label_cn }}</span>
+            {% endif %}
+        </div>
+
+        <div style="margin-top: 14px;">
+            <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:var(--text-secondary);margin-bottom:3px;letter-spacing:0.05em;">
+                <span>置信度</span><span>{{ "%.1f"|format(result.confidence * 100) }}%</span>
+            </div>
+            <div class="confidence-slender">
+                <div class="track">
+                    <div class="fill {{ 'spam' if result.prediction == 'spam' else 'ham' }}" style="width:{{ (result.confidence * 100)|round|int }}%;"></div>
+                </div>
+                <div class="val">{{ "%.1f"|format(result.confidence * 100) }}%</div>
+            </div>
+        </div>
+
+        {% if result.truncated %}
+        <div class="alert-clean warning mt-2"><i class="bi bi-info-circle"></i> 文本超过500字已截断</div>
+        {% endif %}
+
+        {% if result.top_keywords %}
+        <div style="margin-top: 14px;">
+            <small style="color:var(--text-secondary);font-weight:600;display:block;margin-bottom:6px;font-size:0.73rem;letter-spacing:0.06em;">TF-IDF 高权重关键词</small>
+            <div>
+                {% for kw in result.top_keywords %}
+                <span class="kw-tag {{ 'spam' if result.prediction == 'spam' else 'ham' }}">{{ kw.word }}</span>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div style="margin-top: 14px;">
+            <small style="color:var(--text-secondary);font-weight:600;display:block;margin-bottom:6px;font-size:0.73rem;letter-spacing:0.06em;">原文（关键词高亮）</small>
+            <div class="text-display">{{ highlighted_text|safe if highlighted_text else text }}</div>
+        </div>
+        {% endif %}
+
+        {% if compare and result_compare %}
+        <hr style="border-color:var(--border); margin: 16px 0;">
+        {% if not models_agree %}
+        <div class="alert-clean warning"><i class="bi bi-exclamation-triangle"></i> 两个模型判断不一致</div>
+        {% else %}
+        <div class="alert-clean success"><i class="bi bi-check-circle"></i> 两个模型判断一致</div>
+        {% endif %}
+        <div class="compare-grid">
+            <div class="compare-item">
+                <h5>{{ model_label.get(model_choice, model_choice) }}</h5>
+                <div style="text-align:center;margin-bottom:6px;">
+                    <span class="result-tag {{ 'spam' if result.prediction == 'spam' else 'ham' }}" style="font-size:0.82rem;">{{ result.label_cn }}</span>
+                </div>
+                <div class="confidence-slender">
+                    <div class="track"><div class="fill {{ 'spam' if result.prediction == 'spam' else 'ham' }}" style="width:{{ (result.confidence * 100)|round|int }}%;"></div></div>
+                    <div class="val">{{ "%.1f"|format(result.confidence * 100) }}%</div>
+                </div>
+                <div style="margin-top:6px;">
+                    {% for kw in result.top_keywords[:5] %}
+                    <span class="kw-tag {{ 'spam' if result.prediction == 'spam' else 'ham' }}" style="font-size:0.72rem;">{{ kw.word }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="compare-item">
+                <h5>{{ model_label.get(other_choice, other_choice) }}</h5>
+                <div style="text-align:center;margin-bottom:6px;">
+                    <span class="result-tag {{ 'spam' if result_compare.prediction == 'spam' else 'ham' }}" style="font-size:0.82rem;">{{ result_compare.label_cn }}</span>
+                </div>
+                <div class="confidence-slender">
+                    <div class="track"><div class="fill {{ 'spam' if result_compare.prediction == 'spam' else 'ham' }}" style="width:{{ (result_compare.confidence * 100)|round|int }}%;"></div></div>
+                    <div class="val">{{ "%.1f"|format(result_compare.confidence * 100) }}%</div>
+                </div>
+                <div style="margin-top:6px;">
+                    {% for kw in result_compare.top_keywords[:5] %}
+                    <span class="kw-tag {{ 'spam' if result_compare.prediction == 'spam' else 'ham' }}" style="font-size:0.72rem;">{{ kw.word }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if result.preprocess_pipeline and not result.error %}
+        <div class="accordion accordion-minimal mt-3" id="preprocessAccordion">
+            <div class="accordion-item" style="border:none;">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapsePreprocess">
+                        <i class="bi bi-diagram-3 me-2"></i> 预处理流水线详情
+                    </button>
+                </h2>
+                <div id="collapsePreprocess" class="accordion-collapse collapse" data-bs-parent="#preprocessAccordion">
+                    <div class="accordion-body">
+                        <div style="font-size:0.82rem;line-height:1.8;">
+                            <div><span style="background:var(--accent);color:#fff;padding:2px 8px;border-radius:2px;font-size:0.7rem;">1</span> <strong>原始输入</strong>：{{ result.preprocess_pipeline.original[:200] }}{% if result.preprocess_pipeline.original|length > 200 %}...{% endif %}</div>
+                            <div class="mt-2"><span style="background:var(--accent2);color:#fff;padding:2px 8px;border-radius:2px;font-size:0.7rem;">2</span> <strong>清洗后</strong>：{{ result.preprocess_pipeline.cleaned[:200] }}</div>
+                            <div class="mt-2"><span style="background:#6a8faf;color:#fff;padding:2px 8px;border-radius:2px;font-size:0.7rem;">3</span> <strong>分词</strong>：共 {{ result.preprocess_pipeline.raw_token_count }} 个原始词
+                                <div class="mt-1">{% for t in result.preprocess_pipeline.tokens_after[:20] %}<span style="background:#f0ece4;padding:2px 6px;border-radius:2px;margin:2px;display:inline-block;font-size:0.75rem;">{{ t }}</span>{% endfor %}{% if result.preprocess_pipeline.tokens_after|length > 20 %} <span style="color:var(--text-secondary);">...共 {{ result.token_count }} 个有效词</span>{% endif %}</div>
+                            </div>
+                            <div class="mt-2"><span style="background:var(--accent3);color:#fff;padding:2px 8px;border-radius:2px;font-size:0.7rem;">4</span> <strong>去停用词</strong>：过滤 {{ result.preprocess_pipeline.removed_stopwords|length }} 个
+                                {% if result.preprocess_pipeline.removed_stopwords %}<div class="mt-1">{% for t in result.preprocess_pipeline.removed_stopwords %}<span style="background:#fef5ee;padding:2px 6px;border-radius:2px;margin:2px;display:inline-block;font-size:0.75rem;">{{ t }}</span>{% endfor %}</div>{% endif %}
+                            </div>
+                            <div class="mt-2"><span style="background:#888;color:#fff;padding:2px 8px;border-radius:2px;font-size:0.7rem;">5</span> <strong>TF-IDF 向量化</strong> → 5000维，非零特征: {{ result.preprocess_pipeline.vector_nnz }} 个</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ta = document.getElementById('text-input');
+const cc = document.getElementById('char-count');
+function updateCount() {
+    const len = ta.value.length;
+    cc.textContent = len;
+    cc.parentElement.className = 'char-counter' + (len > 450 ? ' warn' : '');
+}
+ta.addEventListener('input', updateCount);
+updateCount();
+
+document.getElementById('classify-form').addEventListener('submit', function() {
+    const btn = document.getElementById('submit-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 检测中...';
+});
+
+const cmp = document.getElementById('compare-mode');
+const rsvc = document.getElementById('svc');
+const rnb = document.getElementById('nb');
+cmp.addEventListener('change', function() { if (this.checked) { rsvc.checked = false; rnb.checked = false; } });
+rsvc.addEventListener('change', function() { if (this.checked) cmp.checked = false; });
+rnb.addEventListener('change', function() { if (this.checked) cmp.checked = false; });
+
+ta.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById('classify-form').requestSubmit();
+    }
+});
+</script>
+{% endblock %}

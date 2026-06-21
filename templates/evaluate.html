@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% block title %}模型评估 - 短信智检{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;">
+    <div>
+        <h2>模型评估</h2>
+        <p>测试集上的性能指标、混淆矩阵、ROC / PR 曲线与特征分析</p>
+        <div class="divider"></div>
+    </div>
+    <form method="POST" action="/evaluate">
+        <button type="submit" class="btn-primary" id="re-eval-btn"><i class="bi bi-arrow-repeat"></i> 重新评估</button>
+    </form>
+</div>
+
+{% if eval_data %}
+{% for name, data in eval_data.items() %}
+<div class="card-minimal">
+    <h3>{{ name }}</h3>
+    <p class="subtitle">测试集性能 · 总体准确率: <strong>{{ "%.2f"|format(data.report['accuracy'] * 100) }}%</strong></p>
+
+    <div class="two-col">
+        <div>
+            <table class="table-minimal" style="font-size:0.82rem;">
+                <thead><tr><th>指标</th><th>精确率</th><th>召回率</th><th>F1</th><th>样本数</th></tr></thead>
+                <tbody>
+                {% for label in ['正常', '垃圾'] %}
+                <tr>
+                    <td><strong>{{ label }}</strong></td>
+                    <td>{{ "%.3f"|format(data.report[label]['precision']) }}</td>
+                    <td>{{ "%.3f"|format(data.report[label]['recall']) }}</td>
+                    <td style="font-weight:600;">{{ "%.3f"|format(data.report[label]['f1-score']) }}</td>
+                    <td>{{ data.report[label]['support']|int }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="chart-box" id="chart-cm-{{ name }}" style="height:300px;"></div>
+    </div>
+
+    <div style="margin-top:14px;">
+        <small style="color:var(--text-secondary);font-weight:600;display:block;margin-bottom:8px;font-size:0.73rem;letter-spacing:0.06em;">特征重要性 Top 关键词</small>
+        <div class="two-col">
+            <div>
+                <span style="font-size:0.73rem;color:var(--accent);font-weight:600;letter-spacing:0.04em;">偏向「垃圾」</span>
+                <div style="margin-top:4px;">
+                    {% for item in data.feature_importance if item.type == 'spam' %}
+                    <span class="kw-tag spam">{{ item.term }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            <div>
+                <span style="font-size:0.73rem;color:var(--accent2);font-weight:600;letter-spacing:0.04em;">偏向「正常」</span>
+                <div style="margin-top:4px;">
+                    {% for item in data.feature_importance if item.type == 'ham' %}
+                    <span class="kw-tag ham">{{ item.term }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if data.false_positives or data.false_negatives %}
+    <div style="margin-top:18px;">
+        <small style="color:var(--text-secondary);font-weight:600;display:block;margin-bottom:8px;font-size:0.73rem;letter-spacing:0.06em;">错误案例分析（FP: {{ data.fp_count }}, FN: {{ data.fn_count }}）</small>
+        <div class="two-col">
+            {% if data.false_positives %}
+            <div>
+                <span style="font-size:0.72rem;color:var(--accent);font-weight:600;">假阳性 — 正常被误判为垃圾</span>
+                <table class="table-minimal" style="font-size:0.76rem;margin-top:4px;">
+                    <thead><tr><th>原文</th><th>置信度</th></tr></thead>
+                    <tbody>
+                    {% for fp in data.false_positives[:5] %}
+                    <tr><td style="white-space:normal;">{{ fp.text[:100] }}</td><td style="color:var(--accent);font-weight:600;">{{ "%.1f"|format(fp.confidence * 100) }}%</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+            {% if data.false_negatives %}
+            <div>
+                <span style="font-size:0.72rem;color:var(--accent3);font-weight:600;">假阴性 — 垃圾被漏判为正常</span>
+                <table class="table-minimal" style="font-size:0.76rem;margin-top:4px;">
+                    <thead><tr><th>原文</th><th>置信度</th></tr></thead>
+                    <tbody>
+                    {% for fn in data.false_negatives[:5] %}
+                    <tr><td style="white-space:normal;">{{ fn.text[:100] }}</td><td style="color:var(--accent3);font-weight:600;">{{ "%.1f"|format(fn.confidence * 100) }}%</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endfor %}
+
+<!-- ROC / PR Curves -->
+<div class="two-col">
+    <div class="card-minimal">
+        <h3>ROC 曲线对比</h3>
+        <p class="subtitle">AUC: {% for name, d in eval_data.items() %}{{ name }}={{ "%.3f"|format(d.auc) }}{{ ' · ' if not loop.last else '' }}{% endfor %}</p>
+        <div class="chart-box" id="chart-roc"></div>
+    </div>
+    <div class="card-minimal">
+        <h3>P-R 曲线对比</h3>
+        <p class="subtitle">AP: {% for name, d in eval_data.items() %}{{ name }}={{ "%.3f"|format(d.ap) }}{{ ' · ' if not loop.last else '' }}{% endfor %}</p>
+        <div class="chart-box" id="chart-pr"></div>
+    </div>
+</div>
+
+{% if train_viz_data %}
+<div class="card-minimal">
+    <h3>训练过程可视化</h3>
+    <p class="subtitle">超参数搜索与学习曲线</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(400px,1fr));gap:14px;">
+        {% if train_viz_data.grid_heatmap %}
+        <div class="chart-box" id="chart-grid"></div>
+        {% endif %}
+        {% if train_viz_data.learning_curve %}
+        <div class="chart-box" id="chart-lc"></div>
+        {% endif %}
+        {% if train_viz_data.nb_alpha %}
+        <div class="chart-box" id="chart-alpha"></div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+{% else %}
+<div class="card-minimal" style="text-align:center;padding:48px;">
+    <p style="color:var(--text-secondary);">评估数据尚未生成，请点击「重新评估」按钮</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if eval_data %}
+<script>
+(function() {
+    var commonOpts = { backgroundColor: 'transparent', animation: true, animationDuration: 800 };
+    var evals = {{ eval_data | tojson | safe }};
+    var charts = [];
+
+    // Confusion Matrix for each model
+    Object.keys(evals).forEach(function(name) {
+        var cm = evals[name].confusion_matrix;
+        var el = document.getElementById('chart-cm-' + name);
+        if (!el) return;
+        var c = echarts.init(el);
+        c.setOption({
+            tooltip: { trigger: 'item' },
+            animation: false,
+            grid: { left: 60, top: 20, right: 20, bottom: 40 },
+            xAxis: { type: 'category', data: ['正常', '垃圾'], position: 'top', axisLine: { lineStyle: { color: '#e5e0d4' } }, axisLabel: { color: '#8a8278' } },
+            yAxis: { type: 'category', data: ['正常', '垃圾'], inverse: true, axisLine: { lineStyle: { color: '#e5e0d4' } }, axisLabel: { color: '#8a8278' } },
+            visualMap: { min: 0, max: Math.max(cm[0][0], cm[0][1], cm[1][0], cm[1][1]), show: false, inRange: { color: ['#fdf7f3','#f0d8cb','#d49272','#c25d3a'] } },
+            series: [{
+                type: 'heatmap', data: [[0,0,cm[0][0]],[1,0,cm[0][1]],[0,1,cm[1][0]],[1,1,cm[1][1]]],
+                label: { show: true, fontSize: 16, fontWeight: 'bold', color: function(p) { return p.value > 100 ? '#fff' : '#2c2416'; } },
+                emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,0.1)' } }
+            }]
+        });
+        charts.push(c);
+    });
+
+    // ROC curve
+    var rocEl = document.getElementById('chart-roc');
+    if (rocEl) {
+        var rocChart = echarts.init(rocEl);
+        var rocSeries = [];
+        var colors = ['#c25d3a','#5a8a78'];
+        var idx = 0;
+        Object.keys(evals).forEach(function(name) {
+            var d = evals[name];
+            if (d.roc) {
+                rocSeries.push({
+                    name: name + ' (AUC=' + d.auc.toFixed(3) + ')', type: 'line',
+                    data: d.roc.map(function(p) { return [p[0], p[1]]; }),
+                    smooth: true, lineStyle: { width: 2, color: colors[idx] },
+                    itemStyle: { color: colors[idx] },
+                    symbol: 'none'
+                });
+                idx++;
+            }
+        });
+        rocSeries.push({
+            name: '随机', type: 'line', data: [[0,0],[1,1]],
+            lineStyle: { type: 'dashed', color: '#ccc', width: 1 }, symbol: 'none'
+        });
+        rocChart.setOption(Object.assign({}, commonOpts, {
+            tooltip: { trigger: 'axis' },
+            legend: { bottom: 0, textStyle: { color: '#8a8278', fontSize: 11 } },
+            grid: { left: 50, right: 20, top: 30, bottom: 40 },
+            xAxis: { type: 'value', name: '假阳率 (FPR)', nameTextStyle: { color: '#8a8278', fontSize: 11 }, min: 0, max: 1, splitLine: { lineStyle: { color: '#f0ece4' } }, axisLabel: { color: '#8a8278' } },
+            yAxis: { type: 'value', name: '真阳率 (TPR)', nameTextStyle: { color: '#8a8278', fontSize: 11 }, min: 0, max: 1.05, splitLine: { lineStyle: { color: '#f0ece4' } }, axisLabel: { color: '#8a8278' } },
+            series: rocSeries
+        }));
+        charts.push(rocChart);
+    }
+
+    // PR curve
+    var prEl = document.getElementById('chart-pr');
+    if (prEl) {
+        var prChart = echarts.init(prEl);
+        var prSeries = [];
+        var idx2 = 0;
+        Object.keys(evals).forEach(function(name) {
+            var d = evals[name];
+            if (d.pr) {
+                prSeries.push({
+                    name: name + ' (AP=' + d.ap.toFixed(3) + ')', type: 'line',
+                    data: d.pr.map(function(p) { return [p[0], p[1]]; }),
+                    smooth: true, lineStyle: { width: 2, color: ['#c25d3a','#5a8a78'][idx2] },
+                    itemStyle: { color: ['#c25d3a','#5a8a78'][idx2] },
+                    symbol: 'none'
+                });
+                idx2++;
+            }
+        });
+        prChart.setOption(Object.assign({}, commonOpts, {
+            tooltip: { trigger: 'axis' },
+            legend: { bottom: 0, textStyle: { color: '#8a8278', fontSize: 11 } },
+            grid: { left: 50, right: 20, top: 30, bottom: 40 },
+            xAxis: { type: 'value', name: '召回率 (Recall)', nameTextStyle: { color: '#8a8278', fontSize: 11 }, min: 0, max: 1, splitLine: { lineStyle: { color: '#f0ece4' } }, axisLabel: { color: '#8a8278' } },
+            yAxis: { type: 'value', name: '精确率 (Precision)', nameTextStyle: { color: '#8a8278', fontSize: 11 }, min: 0, max: 1.05, splitLine: { lineStyle: { color: '#f0ece4' } }, axisLabel: { color: '#8a8278' } },
+            series: prSeries
+        }));
+        charts.push(prChart);
+    }
+
+    // Training viz charts
+    var tv = {{ train_viz_data | tojson | safe }};
+    if (tv) {
+        // Grid heatmap
+        if (tv.grid_heatmap) {
+            var gEl = document.getElementById('chart-grid');
+            if (gEl) {
+                var gc = echarts.init(gEl);
+                gc.setOption({
+                    tooltip: { trigger: 'item' },
+                    grid: { left: 80, top: 20, right: 60, bottom: 30 },
+                    xAxis: { type: 'category', data: tv.grid_heatmap.c_vals.map(String), name: 'C', nameTextStyle: { color: '#8a8278' }, axisLabel: { color: '#8a8278' }, axisLine: { lineStyle: { color: '#e5e0d4' } } },
+                    yAxis: { type: 'category', data: tv.grid_heatmap.cw_vals, name: 'class_weight', nameTextStyle: { color: '#8a8278' }, axisLabel: { color: '#8a8278' }, axisLine: { lineStyle: { color: '#e5e0d4' } } },
+                    visualMap: { min: tv.grid_heatmap.min, max: tv.grid_heatmap.max, show: false, inRange: { color: ['#fdf5ec','#f0c89e','#d49272','#c25d3a'] } },
+                    series: [{
+                        type: 'heatmap', data: tv.grid_heatmap.data,
+                        label: { show: true, fontSize: 12, fontWeight: 'bold', formatter: function(p) { return p.value.toFixed(4); }, color: function(p) { return p.value > 0.95 ? '#fff' : '#2c2416'; }, position: 'inside' },
+                        emphasis: { itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,0,0,0.1)' } }
+                    }]
+                });
+                charts.push(gc);
+            }
+        }
+        // Learning curve
+        if (tv.learning_curve) {
+            var lEl = document.getElementById('chart-lc');
+            if (lEl) {
+                var lc = echarts.init(lEl);
+                lc.setOption(Object.assign({}, commonOpts, {
+                    tooltip: { trigger: 'axis' },
+                    legend: { bottom: 0, textStyle: { color: '#8a8278', fontSize: 11 } },
+                    grid: { left: 60, right: 20, top: 20, bottom: 40 },
+                    xAxis: { type: 'value', name: '训练样本数', nameTextStyle: { color: '#8a8278' }, axisLabel: { color: '#8a8278' }, splitLine: { lineStyle: { color: '#f0ece4' } } },
+                    yAxis: { type: 'value', name: 'F1 Macro', nameTextStyle: { color: '#8a8278' }, axisLabel: { color: '#8a8278' }, splitLine: { lineStyle: { color: '#f0ece4' } } },
+                    series: [
+                        { name: '训练集', type: 'line', data: tv.learning_curve.train, smooth: true, lineStyle: { color: '#5a8a78', width: 2 }, itemStyle: { color: '#5a8a78' }, symbol: 'circle', symbolSize: 6 },
+                        { name: '验证集', type: 'line', data: tv.learning_curve.test, smooth: true, lineStyle: { color: '#c25d3a', width: 2 }, itemStyle: { color: '#c25d3a' }, symbol: 'circle', symbolSize: 6 }
+                    ]
+                }));
+                charts.push(lc);
+            }
+        }
+        // NB alpha
+        if (tv.nb_alpha) {
+            var aEl = document.getElementById('chart-alpha');
+            if (aEl) {
+                var ac = echarts.init(aEl);
+                ac.setOption(Object.assign({}, commonOpts, {
+                    tooltip: { trigger: 'axis' },
+                    grid: { left: 60, right: 20, top: 20, bottom: 40 },
+                    xAxis: { type: 'category', data: tv.nb_alpha.alphas, name: 'alpha', nameTextStyle: { color: '#8a8278' }, axisLabel: { color: '#8a8278', rotate: 30 }, axisLine: { lineStyle: { color: '#e5e0d4' } } },
+                    yAxis: { type: 'value', name: 'F1 Macro', nameTextStyle: { color: '#8a8278' }, axisLabel: { color: '#8a8278' }, splitLine: { lineStyle: { color: '#f0ece4' } } },
+                    series: [{
+                        type: 'line', data: tv.nb_alpha.scores, smooth: true,
+                        lineStyle: { color: '#5a8a78', width: 2 }, itemStyle: { color: '#5a8a78' },
+                        symbol: 'circle', symbolSize: 8,
+                        label: { show: true, formatter: function(p) { return p.value.toFixed(4); }, fontSize: 10, color: '#8a8278' }
+                    }]
+                }));
+                charts.push(ac);
+            }
+        }
+    }
+
+    window.addEventListener('resize', function() { charts.forEach(function(c) { c.resize(); }); });
+})();
+</script>
+{% endif %}
+
+<script>
+document.getElementById('re-eval-btn').addEventListener('click', function() {
+    this.disabled = true;
+    this.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 评估中...';
+});
+</script>
+{% endblock %}

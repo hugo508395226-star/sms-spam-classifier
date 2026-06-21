@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}批量分类 - 短信智检{% endblock %}
+
+{% block head %}
+<style>
+    .result-table th, .result-table td { vertical-align: middle; padding: 8px 12px; font-size: 0.82rem; letter-spacing: 0.03em; }
+    .result-table td.text-col { white-space: normal; min-width: 200px; line-height: 1.6; }
+    .badge-spam { color: var(--accent); border-bottom: 2px solid var(--accent); font-weight: 600; padding-bottom: 1px; white-space: nowrap; }
+    .badge-ham { color: var(--accent2); border-bottom: 2px solid var(--accent2); font-weight: 600; padding-bottom: 1px; white-space: nowrap; }
+    .badge-unknown { color: var(--text-secondary); white-space: nowrap; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>CSV 批量分类</h2>
+    <p>上传 CSV 文件，系统自动识别文本列并进行批量分类</p>
+    <div class="divider"></div>
+</div>
+
+<div class="card-minimal">
+    <h3>上传文件</h3>
+    <p class="subtitle">支持 UTF-8 编码 CSV · 自动识别列名（content / text / msg / 短信内容）</p>
+    <form method="POST" action="/batch" enctype="multipart/form-data" id="batch-form">
+        <div style="margin-bottom: 12px;">
+            <input class="form-control" type="file" name="file" accept=".csv" required style="max-width:420px;">
+        </div>
+        <div class="option-row" style="margin-bottom:8px;">
+            <label>选择模型</label>
+            <div class="radio-group">
+                <label class="radio-item"><input type="radio" name="model_choice" value="svc" id="bsvc" {{ 'checked' if not compare and model_choice != 'nb' else '' }}> LinearSVC</label>
+                <label class="radio-item"><input type="radio" name="model_choice" value="nb" id="bnb" {{ 'checked' if not compare and model_choice == 'nb' else '' }}> MultinomialNB</label>
+            </div>
+        </div>
+        <div class="option-row">
+            <label class="radio-item"><input type="checkbox" name="compare" value="1" id="bcompare" {{ 'checked' if compare else '' }}> <i class="bi bi-layout-split"></i> 双模型对比</label>
+        </div>
+        <div style="margin-top: 12px;">
+            <button type="submit" class="btn-primary"><i class="bi bi-upload"></i> 上传并分类</button>
+        </div>
+    </form>
+    <div id="progress-area" style="display:none; margin-top: 14px;">
+        <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:var(--text-secondary);margin-bottom:3px;letter-spacing:0.05em;">
+            <span>处理进度</span><span id="progress-pct">0%</span>
+        </div>
+        <div class="confidence-slender">
+            <div class="track"><div class="fill ham" id="progress-bar-fill" style="width:0%"></div></div>
+        </div>
+    </div>
+</div>
+
+{% if results is not none %}
+<div class="card-minimal">
+    <h3>批量结果</h3>
+    <p class="subtitle">
+        共处理 <strong>{{ total }}</strong> 条 · 识别列: <code>{{ detected_col }}</code>
+        {% if compare and results_compare %} · 双模型一致: <strong>{{ agree_count }}/{{ total }}</strong>{% endif %}
+    </p>
+    <div style="max-height: 460px; overflow-y: auto;">
+        <table class="table-minimal result-table" style="font-size:0.8rem;">
+            <thead>
+                <tr>
+                    <th>#</th><th>文本预览</th>
+                    {% if compare and results_compare %}
+                    <th>{{ primary_model_name }}结果</th><th>{{ primary_model_name }}置信度</th>
+                    <th>{{ other_model_name }}结果</th><th>{{ other_model_name }}置信度</th><th>一致</th>
+                    {% else %}
+                    <th>结果</th><th>置信度</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for r in results %}
+            <tr>
+                <td>{{ r.index + 1 }}</td>
+                <td class="text-col">{{ r.text[:80] }}{% if r.text|length > 80 %}...{% endif %}</td>
+                <td>
+                    {% if r.prediction == '垃圾信息' %}
+                    <span class="badge-spam">垃圾</span>
+                    {% elif r.prediction == '正常信息' %}
+                    <span class="badge-ham">正常</span>
+                    {% else %}
+                    <span class="badge-unknown">{{ r.error or '未知' }}</span>
+                    {% endif %}
+                </td>
+                <td><strong>{{ "%.1f"|format(r.confidence * 100) }}%</strong></td>
+                {% if compare and results_compare %}
+                <td>
+                    {% if r.pred_other == '垃圾信息' %}<span class="badge-spam">垃圾</span>
+                    {% elif r.pred_other == '正常信息' %}<span class="badge-ham">正常</span>
+                    {% else %}<span class="badge-unknown">未知</span>{% endif %}
+                </td>
+                <td><strong>{{ "%.1f"|format(r.conf_other * 100) }}%</strong></td>
+                <td>
+                    {% if r.agree %}<span style="color:var(--accent2);font-weight:700;">&#10003;</span>
+                    {% else %}<span style="color:var(--accent);font-weight:700;">&#10007;</span>{% endif %}
+                </td>
+                {% endif %}
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div style="margin-top: 14px; display: flex; gap: 10px;">
+        <a href="/batch/download/{{ job_id }}" class="btn-accent"><i class="bi bi-download"></i> 下载完整结果 CSV</a>
+        <a href="/batch" class="btn-outline">重新上传</a>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('batch-form').addEventListener('submit', function() {
+    var pa = document.getElementById('progress-area');
+    pa.style.display = 'block';
+    var w = 0;
+    var timer = setInterval(function() {
+        if (w >= 90) { clearInterval(timer); return; }
+        w += Math.random() * 15;
+        if (w > 90) w = 90;
+        document.getElementById('progress-bar-fill').style.width = w + '%';
+        document.getElementById('progress-pct').textContent = Math.round(w) + '%';
+    }, 600);
+});
+
+var bc = document.getElementById('bcompare');
+var bsvc = document.getElementById('bsvc');
+var bnb = document.getElementById('bnb');
+bc.addEventListener('change', function() { if (this.checked) { bsvc.checked = false; bnb.checked = false; } });
+bsvc.addEventListener('change', function() { if (this.checked) bc.checked = false; });
+bnb.addEventListener('change', function() { if (this.checked) bc.checked = false; });
+</script>
+{% endblock %}

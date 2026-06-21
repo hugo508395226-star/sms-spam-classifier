@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}短信智检{% endblock %}</title>
+    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.3/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.bootcdn.net/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+    <style>
+        html { font-size: 110%; }
+        :root {
+            --bg: #f8f6f1;
+            --surface: #fefefc;
+            --primary: #2c2416;
+            --accent: #c25d3a;
+            --accent2: #5a8a78;
+            --accent3: #b8956a;
+            --text: #2c2416;
+            --text-secondary: #8a8278;
+            --border: #e5e0d4;
+            --shadow-sm: 0 1px 2px rgba(44,36,22,0.03);
+            --shadow-md: 0 2px 12px rgba(44,36,22,0.04);
+            --radius-sm: 2px;
+            --radius: 4px;
+            --radius-lg: 6px;
+            --font: 'Noto Serif SC', 'STSong', 'Songti SC', 'SimSun', 'Georgia', 'PingFang SC', 'Microsoft YaHei', serif;
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: var(--font);
+            background: var(--bg);
+            color: var(--text);
+            margin: 0; min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+            letter-spacing: 0.02em;
+        }
+
+        /* ═══ Topbar ═══ */
+        .topbar {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 0 48px; height: 56px;
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .topbar-logo {
+            font-size: 1.05rem; font-weight: 700; color: var(--primary);
+            display: flex; align-items: center; gap: 10px; letter-spacing: 0.06em;
+            text-decoration: none;
+        }
+        .topbar-logo i { color: var(--accent); font-size: 1.25rem; }
+        .topbar-nav { display: flex; gap: 0; list-style: none; margin: 0; padding: 0; }
+        .topbar-nav a {
+            padding: 8px 22px; text-decoration: none;
+            color: var(--text-secondary); font-size: 0.84rem; transition: color 0.2s;
+            font-weight: 500; letter-spacing: 0.04em; position: relative;
+        }
+        .topbar-nav a:hover, .topbar-nav a.active { color: var(--primary); }
+        .topbar-nav a.active::after {
+            content: ''; position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%);
+            width: 18px; height: 2px; background: var(--accent);
+        }
+
+        /* ═══ Main ═══ */
+        .main { max-width: 1140px; margin: 0 auto; padding: 36px 48px; }
+
+        .page-header { margin-bottom: 32px; }
+        .page-header h2 {
+            font-size: 1.4rem; font-weight: 400; color: var(--primary);
+            margin: 0 0 4px; letter-spacing: 0.06em;
+        }
+        .page-header p { color: var(--text-secondary); font-size: 0.84rem; margin: 0; }
+        .page-header .divider {
+            width: 30px; height: 1px; background: var(--accent); margin-top: 12px;
+        }
+
+        /* ═══ Cards ═══ */
+        .card-minimal {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            padding: 28px 32px;
+            box-shadow: var(--shadow-sm);
+            margin-bottom: 14px;
+        }
+        .card-minimal h3 {
+            font-size: 0.95rem; font-weight: 400; margin: 0 0 2px; color: var(--primary);
+            letter-spacing: 0.05em; display: flex; align-items: center; gap: 10px;
+        }
+        .card-minimal h3::before {
+            content: ''; display: inline-block; width: 3px; height: 14px;
+            background: var(--accent); border-radius: 1px;
+        }
+        .card-minimal .subtitle {
+            color: var(--text-secondary); font-size: 0.76rem; margin-bottom: 16px;
+            padding-left: 13px; letter-spacing: 0.04em;
+        }
+
+        /* ═══ Form ═══ */
+        textarea.form-control, input.form-control, select.form-control {
+            border: 1px solid var(--border); border-radius: var(--radius);
+            padding: 12px 14px; font-size: 0.86rem;
+            background: #fdfcf8; transition: border-color 0.2s;
+            font-family: inherit; letter-spacing: 0.03em;
+        }
+        textarea.form-control:focus, input.form-control:focus, select.form-control:focus {
+            border-color: var(--accent2); box-shadow: none; background: #fff; outline: none;
+        }
+        .char-counter { font-size: 0.73rem; color: var(--text-secondary); text-align: right; margin-top: 3px; letter-spacing: 0.04em; }
+        .char-counter.warn { color: var(--accent); }
+
+        .option-row { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-bottom: 2px; }
+        .option-row > label:first-child { font-weight: 600; font-size: 0.8rem; color: var(--text); letter-spacing: 0.04em; }
+        .radio-group { display: flex; gap: 18px; }
+        .radio-item { display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 0.82rem; letter-spacing: 0.03em; }
+        .radio-item input[type="radio"] { accent-color: var(--accent); width: 14px; height: 14px; }
+        .radio-item input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px; }
+
+        .btn-primary {
+            background: var(--primary); border: none; color: #fff;
+            padding: 7px 22px; border-radius: var(--radius); font-weight: 500;
+            font-size: 0.84rem; transition: all 0.15s; cursor: pointer;
+            display: inline-flex; align-items: center; gap: 6px; letter-spacing: 0.05em;
+            font-family: inherit;
+        }
+        .btn-primary:hover { background: #4a3d2e; }
+        .btn-outline {
+            border: 1px solid var(--border); background: transparent; color: var(--text);
+            padding: 7px 22px; border-radius: var(--radius); font-weight: 500;
+            font-size: 0.84rem; transition: all 0.15s; cursor: pointer; text-decoration: none;
+            display: inline-flex; align-items: center; gap: 6px; font-family: inherit;
+        }
+        .btn-outline:hover { border-color: var(--primary); }
+        .btn-accent {
+            background: var(--accent); border: none; color: #fff;
+            padding: 7px 22px; border-radius: var(--radius); font-weight: 500;
+            font-size: 0.84rem; transition: all 0.15s; cursor: pointer; text-decoration: none;
+            display: inline-flex; align-items: center; gap: 6px; letter-spacing: 0.05em;
+            font-family: inherit;
+        }
+        .btn-accent:hover { background: #a84d2e; }
+
+        /* ═══ Result tag ═══ */
+        .result-tag {
+            display: inline-block; padding: 6px 18px; font-weight: 600; font-size: 0.95rem;
+            letter-spacing: 0.06em;
+        }
+        .result-tag.spam { color: var(--accent); border-bottom: 2px solid var(--accent); }
+        .result-tag.ham { color: var(--accent2); border-bottom: 2px solid var(--accent2); }
+
+        .confidence-slender { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
+        .confidence-slender .track { flex: 1; height: 4px; background: #ece9e0; overflow: hidden; }
+        .confidence-slender .fill { height: 100%; transition: width 0.7s ease; }
+        .confidence-slender .fill.spam { background: var(--accent); }
+        .confidence-slender .fill.ham { background: var(--accent2); }
+        .confidence-slender .val { font-weight: 600; font-size: 0.95rem; min-width: 50px; text-align: right; color: var(--primary); letter-spacing: 0.03em; }
+
+        .kw-tag {
+            display: inline-block; padding: 2px 10px; font-size: 0.79rem;
+            margin: 2px 5px 2px 0; border: 1px solid var(--border); color: var(--text);
+            letter-spacing: 0.04em;
+        }
+        .kw-tag.spam { border-left: 3px solid var(--accent); }
+        .kw-tag.ham { border-left: 3px solid var(--accent2); }
+
+        .text-display {
+            background: #fdfcf8; border: 1px solid var(--border); border-radius: var(--radius);
+            padding: 12px 14px; font-size: 0.86rem; line-height: 2; white-space: pre-wrap;
+            word-break: break-word; color: var(--text); letter-spacing: 0.03em;
+        }
+        .text-display .kw-hl {
+            color: var(--accent); font-weight: 700; border-bottom: 1px solid var(--accent);
+            padding-bottom: 1px;
+        }
+
+        /* ═══ Alert ═══ */
+        .alert-clean {
+            padding: 7px 14px; font-size: 0.8rem; letter-spacing: 0.04em;
+            border: 1px solid; margin-bottom: 10px;
+        }
+        .alert-clean.success { background: #f2f8f4; border-color: #c8dccb; color: #3d6b4a; }
+        .alert-clean.warning { background: #fef9f2; border-color: #e8d5b8; color: #8a5d30; }
+        .alert-clean.error { background: #fef5f4; border-color: #e8c8c4; color: #8a3d30; }
+
+        /* ═══ Two Column ═══ */
+        .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .two-col-wide { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+
+        /* ═══ Compare Grid ═══ */
+        .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); border: 1px solid var(--border); }
+        .compare-item { background: var(--surface); padding: 16px 18px; }
+        .compare-item h5 { font-size: 0.82rem; font-weight: 400; margin: 0 0 10px; text-align: center; color: var(--primary); letter-spacing: 0.05em; }
+
+        /* ═══ Pipeline ═══ */
+        .pipeline { display: flex; gap: 0; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
+        .pipeline-node {
+            text-align: center; padding: 6px 14px; font-size: 0.77rem; color: var(--text);
+            min-width: 60px; letter-spacing: 0.04em;
+        }
+        .pipeline-node .circle {
+            width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: center;
+            margin: 0 auto 5px; font-weight: 700; font-size: 0.78rem;
+            color: var(--primary); background: var(--surface); transition: border-color 0.2s;
+        }
+        .pipeline-node:hover .circle { border-color: var(--accent); }
+        .pipeline-line { width: 22px; height: 1px; background: #dcd8cb; margin-top: 17px; flex-shrink: 0; }
+
+        /* ═══ Table ═══ */
+        .table-minimal { width: 100%; border-collapse: collapse; font-size: 0.84rem; letter-spacing: 0.03em; }
+        .table-minimal th, .table-minimal td {
+            padding: 9px 14px; border-bottom: 1px solid var(--border); text-align: left;
+        }
+        .table-minimal th {
+            font-weight: 600; font-size: 0.76rem; color: var(--text-secondary);
+            letter-spacing: 0.06em; background: #fdfcf8;
+        }
+        .table-minimal tr:hover td { background: #fdfcf8; }
+
+        /* ═══ Stats ═══ */
+        .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin-bottom: 16px;
+            border: 1px solid var(--border); background: var(--border);
+        }
+        .stat-cap { background: var(--surface); text-align: center; padding: 14px 12px; }
+        .stat-cap .val { font-size: 1.4rem; font-weight: 400; color: var(--primary); letter-spacing: 0.03em; }
+        .stat-cap .lbl { font-size: 0.7rem; color: var(--text-secondary); margin-top: 2px; letter-spacing: 0.06em; }
+
+        /* ═══ Footer ═══ */
+        .footer { text-align: center; padding: 20px; font-size: 0.72rem; color: var(--text-secondary); letter-spacing: 0.05em; }
+
+        /* ═══ Chart container ═══ */
+        .chart-box { width: 100%; height: 360px; }
+
+        /* ═══ Accordion ═══ */
+        .accordion-minimal .accordion-button {
+            font-family: inherit; font-size: 0.84rem; letter-spacing: 0.04em;
+            background: #fdfcf8; border: 1px solid var(--border); box-shadow: none;
+            color: var(--text); padding: 10px 16px;
+        }
+        .accordion-minimal .accordion-button:not(.collapsed) {
+            background: var(--surface); color: var(--primary); box-shadow: none;
+        }
+        .accordion-minimal .accordion-button:focus { box-shadow: none; border-color: var(--accent); }
+        .accordion-minimal .accordion-body { background: var(--surface); border: 1px solid var(--border); border-top: none; padding: 16px; }
+
+        @media (max-width: 860px) {
+            .topbar { padding: 0 16px; }
+            .topbar-nav { display: none; }
+            .main { padding: 20px 16px; }
+            .two-col, .two-col-wide, .stat-row, .compare-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+    {% block head %}{% endblock %}
+</head>
+<body>
+<nav class="topbar">
+    <a href="/" class="topbar-logo"><i class="bi bi-shield-check"></i> 短信智检</a>
+    <ul class="topbar-nav">
+        <li><a href="/" class="{{ 'active' if request.path == '/' else '' }}"><i class="bi bi-search"></i> 单条检测</a></li>
+        <li><a href="/batch" class="{{ 'active' if request.path == '/batch' else '' }}"><i class="bi bi-upload"></i> 批量分类</a></li>
+        <li><a href="/stats" class="{{ 'active' if request.path == '/stats' else '' }}"><i class="bi bi-pie-chart"></i> 数据统计</a></li>
+        <li><a href="/evaluate" class="{{ 'active' if request.path == '/evaluate' else '' }}"><i class="bi bi-bar-chart"></i> 模型评估</a></li>
+    </ul>
+</nav>
+
+<div class="main">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    {% for cat, msg in messages %}
+    <div class="alert-clean {{ 'error' if cat == 'error' else 'warning' if cat == 'warning' else 'success' }} d-flex align-items-center gap-2">
+        <i class="bi bi-{{ 'exclamation-triangle' if cat == 'error' else 'info-circle' if cat == 'warning' else 'check-circle' }}"></i>
+        {{ msg }}
+    </div>
+    {% endfor %}
+    {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+</div>
+
+<footer class="footer">短信智检 — 基于机器学习的双语垃圾短信分类系统</footer>
+
+<script src="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.3/js/bootstrap.bundle.min.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

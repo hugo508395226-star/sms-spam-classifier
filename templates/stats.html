@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}数据统计 - 短信智检{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>数据集统计分析</h2>
+    <p>训练数据的类别分布、语言分布、文本长度与高频词</p>
+    <div class="divider"></div>
+</div>
+
+{% if stats and stats.total > 0 %}
+<div class="stat-row">
+    <div class="stat-cap"><div class="val">{{ stats.total }}</div><div class="lbl">总训练样本</div></div>
+    <div class="stat-cap"><div class="val" style="color:var(--accent2);">{{ stats.ham_count }}</div><div class="lbl">正常短信 · {{ "%.1f"|format(stats.ham_ratio * 100) }}%</div></div>
+    <div class="stat-cap"><div class="val" style="color:var(--accent);">{{ stats.spam_count }}</div><div class="lbl">垃圾短信 · {{ "%.1f"|format(stats.spam_ratio * 100) }}%</div></div>
+    <div class="stat-cap"><div class="val" style="color:var(--accent3);">{{ "%.0f"|format(stats.ham_mean_len) }} / {{ "%.0f"|format(stats.spam_mean_len) }}</div><div class="lbl">正常 / 垃圾平均长度</div></div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+    <div class="card-minimal">
+        <h3>类别与语言分布</h3>
+        <p class="subtitle">训练集标注分布概览</p>
+        <div class="chart-box" id="chart-dist"></div>
+    </div>
+    <div class="card-minimal">
+        <h3>语言与类别交叉分析</h3>
+        <p class="subtitle">各语言下正常 / 垃圾短信数量</p>
+        <div class="chart-box" id="chart-lang"></div>
+    </div>
+    <div class="card-minimal">
+        <h3>文本长度分布</h3>
+        <p class="subtitle">正常 vs 垃圾短信字符长度对比</p>
+        <div class="chart-box" id="chart-length"></div>
+    </div>
+    <div class="card-minimal">
+        <h3>高频词 Top-15</h3>
+        <p class="subtitle">分词去停用词后的高频词汇</p>
+        <div class="chart-box" id="chart-words"></div>
+    </div>
+</div>
+{% else %}
+<div class="card-minimal" style="text-align:center;padding:48px;">
+    <p style="color:var(--text-secondary);">数据集尚未生成。请先训练模型以生成数据集。</p>
+    <form method="POST" action="/train" style="margin-top:12px;">
+        <button type="submit" class="btn-primary">训练模型并生成数据集</button>
+    </form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if stats and stats.total > 0 %}
+<script>
+(function() {
+    var commonOpts = {
+        backgroundColor: 'transparent',
+        animation: true,
+        animationDuration: 800
+    };
+
+    // 1. 类别饼图 + 语言饼图（并排）
+    var distChart = echarts.init(document.getElementById('chart-dist'));
+    distChart.setOption(Object.assign({}, commonOpts, {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 12, color: '#8a8278' } },
+        series: [
+            {
+                name: '类别分布', type: 'pie', radius: ['40%', '58%'], center: ['28%', '50%'],
+                label: { show: true, formatter: '{b}\n{d}%', fontSize: 11 },
+                data: [
+                    { value: {{ stats.ham_count }}, name: '正常', itemStyle: { color: '#5a8a78' } },
+                    { value: {{ stats.spam_count }}, name: '垃圾', itemStyle: { color: '#c25d3a' } }
+                ]
+            },
+            {
+                name: '语言分布', type: 'pie', radius: ['40%', '58%'], center: ['72%', '50%'],
+                label: { show: true, formatter: '{b}\n{d}%', fontSize: 11 },
+                data: [
+                    {% for lang, cnt in chart_data.lang_dist.items() %}
+                    { value: {{ cnt }}, name: '{{ lang }}' }{{ ',' if not loop.last else '' }}
+                    {% endfor %}
+                ],
+                itemStyle: { color: function(p) { return ['#6a8faf','#b8956a','#8a7eb8','#aaa'][p.dataIndex]; } }
+            }
+        ],
+        graphic: [
+            { type: 'text', left: '22%', top: '3%', style: { text: '类别分布', fill: '#8a8278', fontSize: 12, fontWeight: 'bold' } },
+            { type: 'text', left: '66%', top: '3%', style: { text: '语言分布', fill: '#8a8278', fontSize: 12, fontWeight: 'bold' } }
+        ]
+    }));
+
+    // 2. 语言-类别交叉柱状图
+    var langChart = echarts.init(document.getElementById('chart-lang'));
+    var langData = {{ chart_data.lang_cross | tojson | safe }};
+    langChart.setOption(Object.assign({}, commonOpts, {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        legend: { data: ['正常', '垃圾'], bottom: 0, textStyle: { color: '#8a8278' } },
+        grid: { left: 50, right: 20, top: 30, bottom: 40 },
+        xAxis: { type: 'category', data: langData.labels, axisLine: { lineStyle: { color: '#e5e0d4' } }, axisLabel: { color: '#8a8278' } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: '#f0ece4' } }, axisLabel: { color: '#8a8278' } },
+        series: [
+            { name: '正常', type: 'bar', data: langData.ham, itemStyle: { color: '#5a8a78' }, barMaxWidth: 36, label: { show: true, position: 'top', fontSize: 10, color: '#8a8278' } },
+            { name: '垃圾', type: 'bar', data: langData.spam, itemStyle: { color: '#c25d3a' }, barMaxWidth: 36, label: { show: true, position: 'top', fontSize: 10, color: '#8a8278' } }
+        ]
+    }));
+
+    // 3. 长度分布（双直方图用箱线数据代替）
+    var lenChart = echarts.init(document.getElementById('chart-length'));
+    lenChart.setOption(Object.assign({}, commonOpts, {
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['正常', '垃圾'], bottom: 0, textStyle: { color: '#8a8278' } },
+        grid: { left: 60, right: 20, top: 40, bottom: 40 },
+        xAxis: { type: 'category', name: '字符长度区间', nameTextStyle: { color: '#8a8278', fontSize: 11 }, axisLabel: { color: '#8a8278', rotate: 30 }, axisLine: { lineStyle: { color: '#e5e0d4' } } },
+        yAxis: { type: 'value', name: '数量', nameTextStyle: { color: '#8a8278', fontSize: 11 }, splitLine: { lineStyle: { color: '#f0ece4' } }, axisLabel: { color: '#8a8278' } },
+        series: [
+            { name: '正常', type: 'bar', data: {{ chart_data.length_hist.ham | tojson | safe }}, itemStyle: { color: '#5a8a78' }, barGap: '10%' },
+            { name: '垃圾', type: 'bar', data: {{ chart_data.length_hist.spam | tojson | safe }}, itemStyle: { color: '#c25d3a' } }
+        ]
+    }));
+
+    // 4. 高频词
+    var wordChart = echarts.init(document.getElementById('chart-words'));
+    wordChart.setOption(Object.assign({}, commonOpts, {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        legend: { data: ['正常', '垃圾'], bottom: 0, textStyle: { color: '#8a8278' } },
+        grid: { left: 100, right: 40, top: 20, bottom: 40 },
+        xAxis: { type: 'value', splitLine: { lineStyle: { color: '#f0ece4' } }, axisLabel: { color: '#8a8278' } },
+        yAxis: { type: 'category', inverse: true, axisLine: { lineStyle: { color: '#e5e0d4' } }, axisLabel: { color: '#8a8278', fontSize: 10 } },
+        series: [
+            { name: '正常', type: 'bar', data: {{ chart_data.ham_words | tojson | safe }}, itemStyle: { color: '#5a8a78' }, barMaxWidth: 14 },
+            { name: '垃圾', type: 'bar', data: {{ chart_data.spam_words | tojson | safe }}, itemStyle: { color: '#c25d3a' }, barMaxWidth: 14 }
+        ]
+    }));
+
+    window.addEventListener('resize', function() {
+        distChart.resize(); langChart.resize(); lenChart.resize(); wordChart.resize();
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}
